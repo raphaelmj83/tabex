@@ -61,6 +61,9 @@ pub struct Tab {
     pub sort_key: SortKey,
     pub sort_asc: bool,
     pub group_by: GroupBy,
+    /// Aba travada: não pode ser fechada nem movida (a navegação continua livre).
+    #[serde(default)]
+    pub locked: bool,
 
     // ---- estado de execução (não persistido) ----
     #[serde(skip)]
@@ -128,6 +131,7 @@ impl Tab {
             sort_key: SortKey::Name,
             sort_asc: true,
             group_by: GroupBy::None,
+            locked: false,
             search_text: String::new(),
             quick_filter: QuickFilter::default(),
             listing: Vec::new(),

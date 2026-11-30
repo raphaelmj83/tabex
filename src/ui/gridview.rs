@@ -21,6 +21,7 @@ pub fn show(
     tab: &Tab,
     dark: bool,
     cut_set: &HashSet<PathBuf>,
+    menu: &crate::ui::filelist::MenuCtx,
     events: &mut Vec<RowEvent>,
     actions: &mut Vec<Action>,
     rects: &mut Vec<(usize, Rect)>,
@@ -72,6 +73,7 @@ pub fn show(
                         dark,
                         cut_set.contains(&e.path),
                         thumbs,
+                        menu,
                         events,
                         actions,
                         rects,
@@ -91,6 +93,7 @@ fn tile(
     dark: bool,
     is_cut: bool,
     thumbs: Option<&ThumbService>,
+    menu: &crate::ui::filelist::MenuCtx,
     events: &mut Vec<RowEvent>,
     actions: &mut Vec<Action>,
     rects: &mut Vec<(usize, Rect)>,
@@ -173,5 +176,5 @@ fn tile(
     clip.galley(pos, galley, color);
     let _ = Align2::CENTER_TOP;
     let resp = resp.on_hover_text(format!("{}\n{}", e.name, e.type_label));
-    crate::ui::filelist::row_interactions(&resp, i, e, tab, false, events, actions);
+    crate::ui::filelist::row_interactions(&resp, i, e, tab, false, menu, events, actions);
 }

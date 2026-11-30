@@ -24,6 +24,19 @@ pub fn drag_out_supported() -> bool {
     cfg!(windows)
 }
 
+/// O cursor do sistema está fora da janela principal? (sempre `false` fora do Windows)
+pub fn cursor_outside_window(hwnd: Option<isize>) -> bool {
+    #[cfg(windows)]
+    {
+        hwnd.map(drag_out::cursor_outside_window).unwrap_or(false)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = hwnd;
+        false
+    }
+}
+
 /// Item extra do Tabex inserido no topo do menu nativo.
 #[cfg_attr(not(windows), allow(dead_code))]
 pub struct MenuExtra {

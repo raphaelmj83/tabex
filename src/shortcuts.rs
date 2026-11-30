@@ -28,6 +28,7 @@ pub const HELP: &[(&str, &[(&str, &str)])] = &[
             ("Ctrl+T", "Nova aba"),
             ("Ctrl+W", "Fechar aba"),
             ("Ctrl+Shift+T", "Reabrir aba fechada"),
+            ("Ctrl+Shift+L", "Travar / destravar a aba atual (não fecha nem move)"),
             ("Ctrl+Tab / Ctrl+Shift+Tab", "Próxima / aba anterior"),
             ("Ctrl+PgDn / Ctrl+PgUp", "Próxima / aba anterior"),
             ("Ctrl+Shift+PgDn / PgUp", "Mover aba para a direita / esquerda"),
@@ -85,6 +86,7 @@ pub const HELP: &[(&str, &[(&str, &str)])] = &[
             ("Ctrl+A", "Selecionar tudo"),
             ("Ctrl+Shift+C", "Copiar caminho"),
             ("Alt+Enter", "Propriedades"),
+            ("Shift+botão direito", "Menu de contexto do Windows (Explorer)"),
             ("Shift+↑/↓, Shift+clique", "Estender seleção"),
             ("Ctrl+clique", "Alternar item na seleção"),
             ("F1", "Esta janela"),
@@ -100,6 +102,10 @@ pub fn collect(ctx: &Context, editing_address: bool) -> Vec<Action> {
 
     ctx.input_mut(|i| {
         // ---- globais (funcionam mesmo com um campo de texto em foco) ----
+        // Ctrl+Shift+L antes de Ctrl+L (que também casaria com Shift pressionado).
+        if i.consume_key(CMD_SHIFT, Key::L) {
+            out.push(Action::ToggleLockActiveTab);
+        }
         // Padrões com mais modificadores vêm primeiro: `consume_key(CMD, T)` também casa com
         // Ctrl+Alt+T (o Alt extra é ignorado), então Ctrl+Alt+T precisa ser testado antes.
         if i.consume_key(CMD_ALT, Key::T) {

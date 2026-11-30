@@ -119,3 +119,35 @@ fn group_and_window_actions_update_model() {
     assert_eq!(h.state().session.active_tab().path, dir.join("Pasta B"));
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn locked_tab_survives_ctrl_w_until_unlocked() {
+    let dir = temp_dir("lock");
+    let mut h = harness(&dir);
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::T);
+    h.run_steps(3);
+    assert_eq!(h.state().session.groups[0].tabs.len(), 2);
+    let ctrl_shift = egui::Modifiers {
+        alt: false,
+        ctrl: false,
+        shift: true,
+        mac_cmd: false,
+        command: true,
+    };
+    h.key_press_modifiers(ctrl_shift, egui::Key::L);
+    h.run_steps(3);
+    assert!(h.state().session.active_tab().locked);
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::W);
+    h.run_steps(3);
+    assert_eq!(
+        h.state().session.groups[0].tabs.len(),
+        2,
+        "aba travada não fecha com Ctrl+W"
+    );
+    h.key_press_modifiers(ctrl_shift, egui::Key::L);
+    h.run_steps(3);
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::W);
+    h.run_steps(3);
+    assert_eq!(h.state().session.groups[0].tabs.len(), 1);
+    std::fs::remove_dir_all(&dir).unwrap();
+}

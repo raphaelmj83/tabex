@@ -49,6 +49,7 @@ ficam em `C:\tabex\session.json`, separadas em cada máquina. Fora desse caso el
 - Arraste abas entre grupos ou para reordenar; arraste até "＋ Grupo" para criar um grupo novo.
 - Menu de contexto na aba: duplicar, mover para grupo/janela, fechar outras, fechar à direita.
 - Reabrir aba fechada (Ctrl+Shift+T). A sessão é salva automaticamente.
+- **Travar abas e grupos** (menu da aba/grupo ou Ctrl+Shift+L): um cadeado indica que não podem ser fechados, movidos nem reordenados por engano; a navegação dentro da aba continua livre e a trava é lembrada entre execuções.
 
 **Visualização e arquivos**
 - Modos **Detalhes** e **Ícones grandes** (Ctrl+Shift+6 / Ctrl+Shift+2) com miniaturas de imagens; no Windows, ícones reais do sistema por tipo de arquivo e miniaturas do shell (inclusive PDF).
@@ -66,9 +67,7 @@ ficam em `C:\tabex\session.json`, separadas em cada máquina. Fora desse caso el
 - Painel lateral com a seção **Nuvem**: detecta automaticamente OneDrive (pessoal e comercial), Dropbox
   (pessoal e business), Nextcloud, ownCloud, Google Drive e iCloud Drive pelas configurações dos clientes
   de sincronização.
-- No Windows, o botão direito abre o **mesmo menu de contexto do Explorador** (Abrir com, Enviar para,
-  Compartilhar, 7-Zip, Git etc.), com os itens do Tabex no topo (abrir em nova aba/grupo/janela, fixar).
-  Pode ser desligado em "Visualizar › Menu de contexto do Windows" para usar o menu interno.
+- O botão direito abre o **menu do Tabex**. No Windows, o item "Mais opções (menu do Windows)…" ou **Shift+botão direito** abre o menu de contexto do Explorador (Abrir com, Enviar para, Compartilhar, 7-Zip, Git etc.), com os itens do Tabex no topo.
 
 **Navegação igual ao Explorer**
 - Barra de endereços em *breadcrumb* com menu "›" de subpastas; clique no espaço vazio ou Ctrl+L para digitar o caminho (`~`, `%USERPROFILE%` e `$HOME` são expandidos).

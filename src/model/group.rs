@@ -10,6 +10,9 @@ pub struct TabGroup {
     pub tabs: Vec<Tab>,
     pub active: usize,
     pub collapsed: bool,
+    /// Grupo travado: nem ele nem suas abas podem ser fechados ou movidos.
+    #[serde(default)]
+    pub locked: bool,
 }
 
 impl TabGroup {
@@ -21,6 +24,7 @@ impl TabGroup {
             tabs: Vec::new(),
             active: 0,
             collapsed: false,
+            locked: false,
         }
     }
 

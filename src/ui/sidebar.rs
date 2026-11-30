@@ -104,7 +104,7 @@ pub fn show(ui: &mut Ui, app: &mut TabexApp) {
                     ui.horizontal(|ui| {
                         let (r, _) = ui.allocate_exact_size(vec2(12.0, 12.0), Sense::hover());
                         ui.painter().circle_filled(r.center(), 5.0, g.color.color());
-                        let text = format!("{}  ({})", g.name, g.tabs.len());
+                        let text = format!("{}{}  ({})", if g.locked { "🔒 " } else { "" }, g.name, g.tabs.len());
                         let resp = ui.selectable_label(gi == ag, text);
                         if resp.clicked() {
                             actions.push(Action::ActivateGroup(gi));
@@ -119,6 +119,16 @@ pub fn show(ui: &mut Ui, app: &mut TabexApp) {
                             if ui.button("＋ Nova aba neste grupo").clicked() {
                                 actions.push(Action::ActivateGroup(gi));
                                 actions.push(Action::NewTab);
+                            }
+                            if ui
+                                .button(if g.locked {
+                                    "🔓 Destravar grupo"
+                                } else {
+                                    "🔒 Travar grupo"
+                                })
+                                .clicked()
+                            {
+                                actions.push(Action::ToggleLockGroup(gi));
                             }
                             if app.session.windows.len() > 1 {
                                 ui.menu_button("➡ Mover grupo para a janela", |ui| {

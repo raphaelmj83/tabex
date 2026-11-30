@@ -57,6 +57,8 @@ pub fn drag_out(paths: &[PathBuf]) -> Result<DragOutcome, String> {
     }
     unsafe {
         let _ = OleInitialize(None);
+        // A janela mantém a captura do mouse durante o arrasto interno; o OLE precisa dela livre.
+        let _ = windows::Win32::UI::Input::KeyboardAndMouse::ReleaseCapture();
         let parent_dir = paths[0].parent().map(Path::to_path_buf);
         let mut pidls: Vec<Pidl> = Vec::new();
         let mut children: Vec<*const ITEMIDLIST> = Vec::new();
@@ -108,5 +110,20 @@ pub fn drag_out(paths: &[PathBuf]) -> Result<DragOutcome, String> {
         } else {
             Ok(DragOutcome::Cancelled)
         }
+    }
+}
+
+/// O cursor está fora da janela `hwnd`? (coordenadas de tela; independe dos eventos do winit,
+/// que não chegam como "saiu da janela" enquanto o botão está pressionado)
+pub fn cursor_outside_window(hwnd: isize) -> bool {
+    use windows::Win32::Foundation::{HWND, POINT, RECT};
+    use windows::Win32::UI::WindowsAndMessaging::{GetCursorPos, GetWindowRect};
+    unsafe {
+        let mut pt = POINT::default();
+        let mut rc = RECT::default();
+        if GetCursorPos(&mut pt).is_err() || GetWindowRect(HWND(hwnd as *mut core::ffi::c_void), &mut rc).is_err() {
+            return false;
+        }
+        pt.x < rc.left || pt.x >= rc.right || pt.y < rc.top || pt.y >= rc.bottom
     }
 }

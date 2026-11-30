@@ -389,8 +389,40 @@ impl Session {
     }
 
     /// Fecha a aba; devolve-a para possível reabertura. Nunca deixa a janela sem abas.
+    /// A aba está travada (ela mesma ou o grupo dela)?
+    pub fn is_tab_locked(&self, g: usize, t: usize) -> bool {
+        self.groups
+            .get(g)
+            .map(|grp| grp.locked || grp.tabs.get(t).map(|x| x.locked).unwrap_or(false))
+            .unwrap_or(false)
+    }
+
+    /// O grupo está travado ou contém alguma aba travada?
+    pub fn group_has_locked(&self, g: usize) -> bool {
+        self.groups
+            .get(g)
+            .map(|grp| grp.locked || grp.tabs.iter().any(|t| t.locked))
+            .unwrap_or(false)
+    }
+
+    /// A janela `w` contém algum grupo ou aba travados?
+    pub fn window_has_locked(&self, w: usize) -> bool {
+        let groups = if w == self.active_window {
+            &self.groups
+        } else {
+            match self.windows.get(w) {
+                Some(x) => &x.groups,
+                None => return false,
+            }
+        };
+        groups.iter().any(|g| g.locked || g.tabs.iter().any(|t| t.locked))
+    }
+
     pub fn close_tab(&mut self, g: usize, t: usize) -> Option<Tab> {
         if g >= self.groups.len() || t >= self.groups[g].tabs.len() {
+            return None;
+        }
+        if self.is_tab_locked(g, t) {
             return None;
         }
         let total: usize = self.groups.iter().map(|x| x.tabs.len()).sum();
@@ -431,9 +463,12 @@ impl Session {
             return;
         }
         if let Some(tg) = target {
-            if tg >= self.groups.len() {
+            if tg >= self.groups.len() || (tg != g && self.groups[tg].locked) {
                 return;
             }
+        }
+        if self.is_tab_locked(g, t) {
+            return;
         }
         let tab = self.groups[g].tabs.remove(t);
         let mut at = at;
@@ -506,7 +541,7 @@ impl Session {
         let (g, t) = self.active_pos();
         let len = self.groups[g].tabs.len() as isize;
         let nt = (t as isize + delta).clamp(0, len - 1) as usize;
-        if nt != t {
+        if nt != t && !self.is_tab_locked(g, t) && !self.is_tab_locked(g, nt) {
             self.groups[g].tabs.swap(t, nt);
             self.groups[g].active = nt;
         }
@@ -515,7 +550,7 @@ impl Session {
     pub fn move_group(&mut self, g: usize, delta: isize) {
         let len = self.groups.len() as isize;
         let ng = (g as isize + delta).clamp(0, len - 1) as usize;
-        if ng != g {
+        if ng != g && !self.groups[g].locked && !self.groups[ng].locked {
             self.groups.swap(g, ng);
             if self.active_group == g {
                 self.active_group = ng;
@@ -609,7 +644,7 @@ impl Session {
 
     /// Move o grupo `g` da janela ativa para a janela `w`.
     pub fn move_group_to_window(&mut self, g: usize, w: usize) {
-        if g >= self.groups.len() || w >= self.windows.len() || w == self.active_window {
+        if g >= self.groups.len() || w >= self.windows.len() || w == self.active_window || self.group_has_locked(g) {
             return;
         }
         let group = self.groups.remove(g);
@@ -630,6 +665,9 @@ impl Session {
             || w >= self.windows.len()
             || w == self.active_window
         {
+            return;
+        }
+        if self.is_tab_locked(g, t) {
             return;
         }
         let total: usize = self.groups.iter().map(|x| x.tabs.len()).sum();
@@ -907,6 +945,45 @@ mod tests {
         assert_eq!(old.groups[0].name, "G");
         assert!(old.dark_theme);
         assert_eq!(old.pinned, vec![PathBuf::from("/p")]);
+    }
+
+    #[test]
+    fn locked_tabs_and_groups_resist_close_and_move() {
+        let mut s = session_with(&[&["/a", "/b", "/c"], &["/d"]]);
+        s.groups[0].tabs[1].locked = true;
+        assert!(s.is_tab_locked(0, 1));
+        assert!(s.close_tab(0, 1).is_none());
+        assert_eq!(s.groups[0].tabs.len(), 3);
+        s.move_tab(0, 1, Some(1), None);
+        assert_eq!(s.groups[0].tabs.len(), 3);
+        // vizinha travada não é deslocada
+        s.activate(0, 0);
+        s.move_tab_within_group(1);
+        assert_eq!(s.groups[0].tabs[0].path, PathBuf::from("/a"));
+        // aba destravada do mesmo grupo fecha normalmente
+        assert!(s.close_tab(0, 2).is_some());
+        // grupo travado: nada entra, sai ou fecha
+        s.groups[1].locked = true;
+        assert!(s.close_tab(1, 0).is_none());
+        s.move_tab(0, 0, Some(1), None);
+        assert_eq!(s.groups[1].tabs.len(), 1);
+        s.move_group(1, -1);
+        assert_eq!(s.groups[1].tabs[0].path, PathBuf::from("/d"));
+        assert!(s.group_has_locked(0) && s.group_has_locked(1) && s.window_has_locked(0));
+        s.new_window(None, None, PathBuf::from("/w"));
+        s.switch_window(0);
+        s.move_group_to_window(1, 1);
+        s.move_tab_to_window(0, 1, 1);
+        assert_eq!(s.groups.len(), 2);
+        assert_eq!(s.windows[1].tab_count(), 1);
+        // persiste e sessões antigas carregam destravadas
+        let json = serde_json::to_string(&s.groups[1]).unwrap();
+        let back: TabGroup = serde_json::from_str(&json).unwrap();
+        assert!(back.locked);
+        let old: TabGroup =
+            serde_json::from_str(r#"{"id":1,"name":"G","color":"Green","active":0,"collapsed":false,"tabs":[]}"#)
+                .unwrap();
+        assert!(!old.locked);
     }
 
     #[test]

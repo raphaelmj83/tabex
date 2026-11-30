@@ -108,11 +108,12 @@ fn draw_group_chip(
     actions: &mut Vec<Action>,
 ) {
     let color = group.color.color();
-    let text = if group.collapsed {
+    let base = if group.collapsed {
         format!("{} ({})", group.name, group.tabs.len())
     } else {
         group.name.clone()
     };
+    let text = if group.locked { format!("🔒 {base}") } else { base };
     let font = FontId::proportional(12.5);
     let galley = ui
         .painter()
@@ -176,6 +177,16 @@ fn draw_group_chip(
         if ui.button("✏ Renomear grupo…").clicked() {
             actions.push(Action::EditGroup(gi));
         }
+        if ui
+            .button(if group.locked {
+                "🔓 Destravar grupo"
+            } else {
+                "🔒 Travar grupo"
+            })
+            .clicked()
+        {
+            actions.push(Action::ToggleLockGroup(gi));
+        }
         color_submenu(ui, group.color, |c| actions.push(Action::SetGroupColor(gi, c)));
         ui.separator();
         if ui
@@ -214,7 +225,10 @@ fn draw_group_chip(
             });
         }
         ui.separator();
-        if ui.button("✖ Fechar grupo").clicked() {
+        if ui
+            .add_enabled(!session.group_has_locked(gi), Button::new("✖ Fechar grupo"))
+            .clicked()
+        {
             actions.push(Action::CloseGroup(gi));
         }
     });
@@ -253,7 +267,8 @@ fn draw_tab(
     let visuals = ui.visuals().clone();
 
     // Arrastar para reordenar / mover de grupo.
-    if resp.drag_started() {
+    let locked = tab.locked || group.locked;
+    if resp.drag_started() && !locked {
         resp.dnd_set_drag_payload(TabDrag { g: gi, t: ti });
     }
     if resp.dragged() {
@@ -326,18 +341,22 @@ fn draw_tab(
         ui.painter()
             .rect_filled(close_rect, CornerRadius::same(4), visuals.widgets.hovered.bg_fill);
     }
-    let show_close = is_active || resp.hovered() || close.hovered();
+    let show_close = locked || is_active || resp.hovered() || close.hovered();
     if show_close {
         ui.painter().text(
             close_rect.center(),
             Align2::CENTER_CENTER,
-            "✕",
+            if locked { "🔒" } else { "✕" },
             FontId::proportional(11.0),
             visuals.text_color(),
         );
     }
 
-    if close.clicked() || resp.middle_clicked() {
+    if locked && close.clicked() {
+        actions.push(Action::Toast(
+            "Aba travada — use o menu da aba ou Ctrl+Shift+L para destravar".into(),
+        ));
+    } else if !locked && (close.clicked() || resp.middle_clicked()) {
         actions.push(Action::CloseTab(gi, ti));
     } else if resp.clicked() {
         actions.push(Action::ActivateTab(gi, ti));
@@ -355,6 +374,19 @@ fn draw_tab(
         }
         if ui.button("⧉ Duplicar aba").clicked() {
             actions.push(Action::DuplicateTab(gi, ti));
+        }
+        if ui
+            .add(
+                Button::new(if tab.locked {
+                    "🔓 Destravar aba"
+                } else {
+                    "🔒 Travar aba"
+                })
+                .shortcut_text("Ctrl+Shift+L"),
+            )
+            .clicked()
+        {
+            actions.push(Action::ToggleLockTab(gi, ti));
         }
         ui.separator();
         ui.menu_button("➡ Mover para o grupo", |ui| {
@@ -412,7 +444,13 @@ fn draw_tab(
             actions.push(Action::MoveTab(1));
         }
         ui.separator();
-        if ui.add(Button::new("✖ Fechar aba").shortcut_text("Ctrl+W")).clicked() {
+        if ui
+            .add_enabled(
+                !(tab.locked || group.locked),
+                Button::new("✖ Fechar aba").shortcut_text("Ctrl+W"),
+            )
+            .clicked()
+        {
             actions.push(Action::CloseTab(gi, ti));
         }
         if ui

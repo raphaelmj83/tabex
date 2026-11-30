@@ -26,10 +26,8 @@ fn command_bar(ui: &mut Ui, app: &mut TabexApp, actions: &mut Vec<Action>) {
     let sidebar = app.session.sidebar_visible;
     let hidden = app.session.show_hidden;
     let dark = app.session.dark_theme;
-    let native_menu = app.session.use_native_menu;
     let view_icons = app.session.view_icons;
     let preview = app.session.preview_visible;
-    let native_supported = crate::platform::native_menu_supported();
     let update_available = matches!(app.updater.state(), crate::update::UpdateState::Available(_));
 
     ui.horizontal(|ui| {
@@ -147,14 +145,6 @@ fn command_bar(ui: &mut Ui, app: &mut TabexApp, actions: &mut Vec<Action>) {
             }
             if ui.button(check(dark, "Tema escuro")).clicked() {
                 actions.push(Action::ToggleTheme);
-            }
-            if native_supported
-                && ui
-                    .button(check(native_menu, "Menu de contexto do Windows"))
-                    .on_hover_text("Botão direito abre o mesmo menu do Explorador (com os itens do Tabex no topo)")
-                    .clicked()
-            {
-                actions.push(Action::ToggleNativeMenu);
             }
             ui.separator();
             ui.menu_button("Agrupar por", |ui| {

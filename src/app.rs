@@ -79,6 +79,9 @@ pub enum Action {
         w: usize,
     },
     MoveTabToNewWindow(usize, usize),
+    ToggleLockTab(usize, usize),
+    ToggleLockActiveTab,
+    ToggleLockGroup(usize),
     /// Abre a janela `w` como janela separada do sistema.
     DetachWindow(usize),
     /// Traz a janela (por id) de volta para a janela principal.
@@ -89,7 +92,6 @@ pub enum Action {
         paths: Vec<PathBuf>,
         folder: PathBuf,
     },
-    ToggleNativeMenu,
     CheckUpdates {
         manual: bool,
     },
@@ -492,24 +494,41 @@ impl TabexApp {
             });
         }
 
-        // Arrasto interno que saiu da janela: entrega ao sistema (Windows).
+        // Arrasto interno que saiu da janela: entrega ao sistema (Windows), para soltar no
+        // Explorer, navegador, WhatsApp etc. Enquanto o botão está pressionado a janela mantém a
+        // captura do mouse e o winit não avisa que o cursor saiu; por isso a posição é conferida
+        // contra o retângulo da janela (egui e, como garantia, a posição real do cursor).
         if platform::drag_out_supported() {
             if let Some(p) = egui::DragAndDrop::payload::<FileDrag>(ctx) {
-                let outside = ctx.input(|i| i.pointer.primary_down() && i.pointer.hover_pos().is_none());
-                if outside {
+                ctx.request_repaint_after(Duration::from_millis(30));
+                let (down, egui_outside) = ctx.input(|i| {
+                    let rect = i.viewport_rect();
+                    let pos = i.pointer.latest_pos();
+                    let out =
+                        i.pointer.hover_pos().is_none() || pos.map(|p| !rect.shrink(1.0).contains(p)).unwrap_or(true);
+                    (i.pointer.primary_down(), out)
+                });
+                if down && (egui_outside || platform::cursor_outside_window(self.hwnd)) {
                     egui::DragAndDrop::clear_payload(ctx);
-                    match platform::drag_out(&p.paths) {
+                    ctx.stop_dragging();
+                    crate::log::info(format!("arrastar para fora: {} item(ns)", p.paths.len()));
+                    let result = platform::drag_out(&p.paths);
+                    // O botão foi solto dentro do laço do OLE; o egui não viu esse evento.
+                    ctx.input_mut(|i| i.pointer = Default::default());
+                    match result {
                         Ok(moved) => {
-                            if moved {
-                                let dirs: Vec<PathBuf> = p
-                                    .paths
-                                    .iter()
-                                    .filter_map(|x| x.parent().map(|d| d.to_path_buf()))
-                                    .collect();
-                                self.refresh_dirs(&dirs);
-                            }
+                            crate::log::info(format!("arrastar para fora concluído (movido: {moved})"));
+                            let dirs: Vec<PathBuf> = p
+                                .paths
+                                .iter()
+                                .filter_map(|x| x.parent().map(|d| d.to_path_buf()))
+                                .collect();
+                            self.refresh_dirs(&dirs);
                         }
-                        Err(e) => self.toast(format!("Arrastar para fora: {e}")),
+                        Err(e) => {
+                            crate::log::warn(format!("arrastar para fora falhou: {e}"));
+                            self.toast(format!("Arrastar para fora: {e}"));
+                        }
                     }
                 }
             }
@@ -559,8 +578,46 @@ impl TabexApp {
         }
     }
 
+    /// A ação mexeria em algo travado? Devolve a mensagem de aviso.
+    fn blocked_by_lock(&self, a: &Action) -> Option<&'static str> {
+        use Action::*;
+        let s = &self.session;
+        const TAB: &str = "Aba travada — destrave para fechar ou mover (Ctrl+Shift+L)";
+        const GROUP: &str = "Grupo travado — destrave para fechar ou mover";
+        match a {
+            CloseTab(g, t) | MoveTabToNewWindow(g, t) if s.is_tab_locked(*g, *t) => Some(TAB),
+            MoveTabToWindow { g, t, .. } if s.is_tab_locked(*g, *t) => Some(TAB),
+            MoveTabTo { g, t, target, .. } => {
+                if s.is_tab_locked(*g, *t) {
+                    Some(TAB)
+                } else if target
+                    .map(|tg| tg != *g && s.groups.get(tg).map(|x| x.locked).unwrap_or(false))
+                    .unwrap_or(false)
+                {
+                    Some(GROUP)
+                } else {
+                    None
+                }
+            }
+            MoveTab(_) => {
+                let (g, t) = s.active_pos();
+                s.is_tab_locked(g, t).then_some(TAB)
+            }
+            CloseGroup(g) | MoveGroupToWindow { g, .. } if s.group_has_locked(*g) => Some(GROUP),
+            MoveGroup(g, _) if s.groups.get(*g).map(|x| x.locked).unwrap_or(false) => Some(GROUP),
+            CloseWindow(w) if s.window_has_locked(*w) => {
+                Some("Esta janela tem abas ou grupos travados — destrave antes de fechar")
+            }
+            _ => None,
+        }
+    }
+
     fn apply(&mut self, a: Action) {
         use Action::*;
+        if let Some(msg) = self.blocked_by_lock(&a) {
+            self.toast(msg);
+            return;
+        }
         match a {
             Navigate(p) => {
                 self.address_edit = None;
@@ -629,6 +686,7 @@ impl TabexApp {
             }
             CloseOtherTabs(g, t) => {
                 let n = self.session.groups[g].tabs.len();
+                let keep_id = self.session.groups[g].tabs[t].id;
                 for i in (0..n).rev() {
                     if i != t {
                         if let Some(tab) = self.session.close_tab(g, i) {
@@ -636,7 +694,14 @@ impl TabexApp {
                         }
                     }
                 }
-                self.session.activate(g, 0);
+                // Abas travadas permanecem; reativa a aba de origem pelo id.
+                let pos = self
+                    .session
+                    .groups
+                    .get(g)
+                    .and_then(|grp| grp.tabs.iter().position(|x| x.id == keep_id))
+                    .unwrap_or(0);
+                self.session.activate(g, pos);
                 self.dirty = true;
             }
             CloseTabsRight(g, t) => {
@@ -856,6 +921,30 @@ impl TabexApp {
                 self.session.move_tab_to_window(g, t, w);
                 self.dirty = true;
             }
+            ToggleLockTab(g, t) => {
+                if let Some(tab) = self.session.groups.get_mut(g).and_then(|grp| grp.tabs.get_mut(t)) {
+                    tab.locked = !tab.locked;
+                    let msg = if tab.locked { "Aba travada" } else { "Aba destravada" };
+                    self.toast(msg);
+                    self.dirty = true;
+                }
+            }
+            ToggleLockActiveTab => {
+                let (g, t) = self.session.active_pos();
+                self.apply(ToggleLockTab(g, t));
+            }
+            ToggleLockGroup(g) => {
+                if let Some(grp) = self.session.groups.get_mut(g) {
+                    grp.locked = !grp.locked;
+                    let msg = if grp.locked {
+                        "Grupo travado"
+                    } else {
+                        "Grupo destravado"
+                    };
+                    self.toast(msg);
+                    self.dirty = true;
+                }
+            }
             MoveTabToNewWindow(g, t) => {
                 let path = match self.session.groups.get(g).and_then(|grp| grp.tabs.get(t)) {
                     Some(tab) => tab.path.clone(),
@@ -868,10 +957,6 @@ impl TabexApp {
             }
 
             NativeMenu { paths, folder } => self.native_menu(paths, folder),
-            ToggleNativeMenu => {
-                self.session.use_native_menu = !self.session.use_native_menu;
-                self.dirty = true;
-            }
             CheckUpdates { manual } => {
                 self.updater.check();
                 if manual {
@@ -1244,7 +1329,7 @@ impl TabexApp {
 
     /// Usa o menu de contexto do Windows? (preferência + plataforma)
     pub fn native_menu_enabled(&self) -> bool {
-        self.session.use_native_menu && platform::native_menu_supported()
+        platform::native_menu_supported()
     }
 
     fn native_menu(&mut self, paths: Vec<PathBuf>, folder: PathBuf) {

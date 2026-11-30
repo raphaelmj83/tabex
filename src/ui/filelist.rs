@@ -15,7 +15,8 @@ use std::path::PathBuf;
 pub enum RowEvent {
     Click(usize, Modifiers),
     Double(usize, Modifiers),
-    Secondary(usize),
+    /// Clique direito; `true` = Shift pressionado (abrir o menu do Windows direto).
+    Secondary(usize, bool),
     Middle(usize),
     DragStart(usize),
 }
@@ -37,8 +38,11 @@ pub fn show(ui: &mut Ui, app: &mut TabexApp) {
         .map(|c| c.paths.iter().cloned().collect())
         .unwrap_or_default();
     let has_clip = app.clipboard.is_some() || app.sys_clip_has_files;
-    let pinned: Vec<PathBuf> = app.session.pinned.clone();
-    let native = app.native_menu_enabled();
+    let menu = MenuCtx {
+        has_clip,
+        pinned: app.session.pinned.clone(),
+        native: app.native_menu_enabled(),
+    };
     let view_icons = app.session.view_icons;
     let thumbs = app.thumbs.as_ref();
     let tab: &mut Tab = &mut app.session.groups[g].tabs[t];
@@ -54,16 +58,7 @@ pub fn show(ui: &mut Ui, app: &mut TabexApp) {
         ui.centered_and_justified(|ui| {
             ui.label(RichText::new(err).size(15.0).weak());
         });
-        if native {
-            if bg.secondary_clicked() {
-                actions.push(Action::NativeMenu {
-                    paths: Vec::new(),
-                    folder: tab.path.clone(),
-                });
-            }
-        } else {
-            background_menu(&bg, tab, has_clip, &pinned, &mut actions);
-        }
+        background_menu(&bg, tab, &menu, &mut actions);
         app.pending.extend(actions);
         return;
     }
@@ -92,15 +87,12 @@ pub fn show(ui: &mut Ui, app: &mut TabexApp) {
             tab,
             dark,
             &cut_set,
+            &menu,
             &mut events,
             &mut actions,
             &mut row_rects,
             app.thumbs.as_ref(),
         );
-        if !native {
-            // Menu de contexto por item na grade: reutiliza o menu de linha sobre a seleção atual.
-            let _ = (&has_clip, &pinned);
-        }
     } else {
         let tab_ref: &Tab = tab;
         let source = tab_ref.source();
@@ -279,10 +271,7 @@ pub fn show(ui: &mut Ui, app: &mut TabexApp) {
                                     StrokeKind::Inside,
                                 );
                             }
-                            row_interactions(&resp, *i, e, tab_ref, editing, &mut events, &mut actions);
-                            if !native && !editing {
-                                resp.context_menu(|ui| item_menu(ui, e, tab_ref, has_clip, &pinned, &mut actions));
-                            }
+                            row_interactions(&resp, *i, e, tab_ref, editing, &menu, &mut events, &mut actions);
                         }
                     }
                 });
@@ -374,14 +363,14 @@ pub fn show(ui: &mut Ui, app: &mut TabexApp) {
                     }
                 }
             }
-            RowEvent::Secondary(i) => {
+            RowEvent::Secondary(i, native_now) => {
                 clicked_row = true;
                 if let Some(e) = tab.entry(i) {
                     if !tab.selected.contains(&e.path) {
                         tab.select_only(i);
                     }
                 }
-                if native {
+                if native_now {
                     let paths = tab.selected_paths();
                     if !paths.is_empty() {
                         actions.push(Action::NativeMenu {
@@ -457,7 +446,8 @@ pub fn show(ui: &mut Ui, app: &mut TabexApp) {
     // Soltar arquivos no fundo da lista = colar nesta pasta
     dnd::drop_target(ui, &bg, &tab.path.clone(), &mut actions);
 
-    if native {
+    let shift = ui.input(|i| i.modifiers.shift);
+    if menu.native && shift {
         if bg.secondary_clicked() && !clicked_row {
             actions.push(Action::NativeMenu {
                 paths: Vec::new(),
@@ -465,19 +455,21 @@ pub fn show(ui: &mut Ui, app: &mut TabexApp) {
             });
         }
     } else {
-        background_menu(&bg, tab, has_clip, &pinned, &mut actions);
+        background_menu(&bg, tab, &menu, &mut actions);
     }
 
     app.pending.extend(actions);
 }
 
-/// Cliques, arrasto e alvo de soltura de uma linha/célula de item.
+/// Cliques, menu de contexto, arrasto e alvo de soltura de uma linha/célula de item.
+#[allow(clippy::too_many_arguments)]
 pub fn row_interactions(
     resp: &egui::Response,
     i: usize,
     e: &FileEntry,
     tab: &Tab,
     editing: bool,
+    menu: &MenuCtx,
     events: &mut Vec<RowEvent>,
     actions: &mut Vec<Action>,
 ) {
@@ -485,13 +477,18 @@ pub fn row_interactions(
         return;
     }
     let mods = resp.ctx.input(|i| i.modifiers);
+    // Botão direito: menu do Tabex. Shift+botão direito: menu do Windows direto.
+    let native_now = menu.native && mods.shift;
+    if !native_now {
+        resp.context_menu(|ui| item_menu(ui, e, tab, menu, actions));
+    }
     if resp.double_clicked() {
         events.push(RowEvent::Double(i, mods));
     } else if resp.clicked() {
         events.push(RowEvent::Click(i, mods));
     }
     if resp.secondary_clicked() {
-        events.push(RowEvent::Secondary(i));
+        events.push(RowEvent::Secondary(i, native_now));
     }
     if resp.middle_clicked() {
         events.push(RowEvent::Middle(i));
@@ -539,7 +536,16 @@ fn same_volume(a: &std::path::Path, b: &std::path::Path) -> bool {
     root(a) == root(b)
 }
 
-pub fn item_menu(ui: &mut Ui, e: &FileEntry, tab: &Tab, has_clip: bool, pinned: &[PathBuf], actions: &mut Vec<Action>) {
+/// O que os menus de contexto precisam saber do aplicativo.
+pub struct MenuCtx {
+    pub has_clip: bool,
+    pub pinned: Vec<PathBuf>,
+    /// O menu de contexto do Windows está disponível (item "Mais opções" e Shift+botão direito).
+    pub native: bool,
+}
+
+pub fn item_menu(ui: &mut Ui, e: &FileEntry, tab: &Tab, menu: &MenuCtx, actions: &mut Vec<Action>) {
+    let (has_clip, pinned) = (menu.has_clip, &menu.pinned);
     ui.set_min_width(240.0);
     let multi = tab.selected.len() > 1 && tab.selected.contains(&e.path);
     if ui.add(Button::new("Abrir").shortcut_text("Enter")).clicked() {
@@ -606,9 +612,27 @@ pub fn item_menu(ui: &mut Ui, e: &FileEntry, tab: &Tab, has_clip: bool, pinned: 
     {
         actions.push(Action::Properties);
     }
+    if menu.native {
+        ui.separator();
+        if ui
+            .add(Button::new("Mais opções (menu do Windows)…").shortcut_text("Shift+botão direito"))
+            .clicked()
+        {
+            let mut paths = tab.selected_paths();
+            if !paths.contains(&e.path) {
+                paths = vec![e.path.clone()];
+            }
+            actions.push(Action::NativeMenu {
+                paths,
+                folder: tab.path.clone(),
+            });
+        }
+    }
 }
 
-pub fn background_menu(bg: &egui::Response, tab: &Tab, has_clip: bool, pinned: &[PathBuf], actions: &mut Vec<Action>) {
+pub fn background_menu(bg: &egui::Response, tab: &Tab, menu: &MenuCtx, actions: &mut Vec<Action>) {
+    let (has_clip, pinned) = (menu.has_clip, &menu.pinned);
+    let native = menu.native;
     let path = tab.path.clone();
     let sort_key = tab.sort_key;
     let group_by = tab.group_by;
@@ -669,6 +693,18 @@ pub fn background_menu(bg: &egui::Response, tab: &Tab, has_clip: bool, pinned: &
         ui.separator();
         if ui.button("ℹ Propriedades da pasta").clicked() {
             actions.push(Action::PropertiesOfFolder);
+        }
+        if native {
+            ui.separator();
+            if ui
+                .add(Button::new("Mais opções (menu do Windows)…").shortcut_text("Shift+botão direito"))
+                .clicked()
+            {
+                actions.push(Action::NativeMenu {
+                    paths: Vec::new(),
+                    folder: path.clone(),
+                });
+            }
         }
     });
     let _ = (vec2(0.0, 0.0), Pos2::ZERO);
