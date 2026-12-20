@@ -17,7 +17,23 @@ todos com nome e cor, para organizar tudo o que você tem aberto.
 
 ## Instalação no Windows (C:\tabex)
 
-1. Baixe [`instalar.bat`](installer/instalar.bat) (botão "Raw" → salvar) e execute com dois cliques.
+1. Instale com **uma linha**. Abra o `cmd` (ou o PowerShell) e cole:
+
+   `cmd`:
+
+   ```cmd
+   curl -L -o instalar.bat https://raw.githubusercontent.com/raphaelmj83/tabex/main/installer/instalar.bat && instalar.bat
+   ```
+
+   Windows PowerShell (use `curl.exe`, com a extensão; `curl` ali é um apelido de outro comando):
+
+   ```powershell
+   curl.exe -L -o instalar.bat https://raw.githubusercontent.com/raphaelmj83/tabex/main/installer/instalar.bat; .\instalar.bat
+   ```
+
+   > Prefere baixar o arquivo? Use o link [raw do `instalar.bat`](https://raw.githubusercontent.com/raphaelmj83/tabex/main/installer/instalar.bat)
+   > (ou "Download raw file" na página do arquivo). **Não** use "Salvar página como" na página do GitHub:
+   > isso salva o HTML da página e o instalador falha com `< foi inesperado neste momento`.
 2. Ele baixa a release mais recente do GitHub, instala em **`C:\tabex`**, cria atalhos no Menu Iniciar e na
    Área de Trabalho e adiciona a pasta ao PATH. Não precisa de administrador.
 3. Para atualizar depois: rode `C:\tabex\atualizar.bat` **ou** use "⋯ › Atualizações" dentro do Tabex, que
