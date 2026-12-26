@@ -443,16 +443,22 @@ impl Tab {
     }
 
     pub fn start_search(&mut self, show_hidden: bool) {
-        self.start_search_mode(show_hidden, false);
+        self.start_search_mode(show_hidden, false, false);
     }
 
-    pub fn start_search_mode(&mut self, show_hidden: bool, content_mode: bool) {
+    pub fn start_search_mode(&mut self, show_hidden: bool, content_mode: bool, use_index: bool) {
         let text = self.search_text.trim().to_owned();
         if text.is_empty() {
             self.clear_search();
             return;
         }
-        self.search = Some(SearchJob::start(self.path.clone(), text, show_hidden, content_mode));
+        self.search = Some(SearchJob::start(
+            self.path.clone(),
+            text,
+            show_hidden,
+            content_mode,
+            use_index,
+        ));
         self.selected.clear();
         self.cursor = None;
         self.rebuild_rows();

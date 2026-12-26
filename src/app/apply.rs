@@ -789,6 +789,10 @@ impl TabexApp {
                 self.session.preview_visible = !self.session.preview_visible;
                 self.dirty = true;
             }
+            ToggleUseIndex => {
+                self.session.use_index = !self.session.use_index;
+                self.dirty = true;
+            }
             ToggleSearchContent => {
                 self.session.search_content = !self.session.search_content;
                 self.dirty = true;

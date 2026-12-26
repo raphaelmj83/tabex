@@ -151,6 +151,7 @@ pub enum Action {
     SetViewIcons(bool),
     TogglePreview,
     ToggleSearchContent,
+    ToggleUseIndex,
     FocusAddress,
     FocusSearch,
     ClearSearch,

@@ -79,6 +79,13 @@ ficam em `C:\tabex\session.json`, separadas em cada máquina. Fora desse caso el
 - Pesquisa **dentro dos arquivos** (menu Filtrar › "Pesquisar dentro dos arquivos" ou prefixo `conteudo:palavra`), limitada a arquivos de texto até 20 MB.
 - **Janelas separadas**: no menu de uma janela, "Abrir em janela separada" cria uma janela real do sistema com aquele espaço de trabalho (para dois monitores, por exemplo); "Trazer de volta" reanexa.
 
+**Zip, colunas e pesquisa rápida**
+- **.zip como pasta**: duplo clique entra no arquivo, com breadcrumb e "subir" normais; dentro dele a aba é somente leitura. Menu: "Extrair aqui", "Extrair para pasta", "Extrair selecionados" e "Compactar em .zip". Copiar ou arrastar de dentro do zip para outra pasta extrai. Entradas com caminho malicioso (`..`) são recusadas.
+- **Colunas configuráveis**: botão direito no cabeçalho da lista liga e desliga Modificado, Tipo, Tamanho, Criado e Extensão; a largura de cada coluna é lembrada.
+- **Barra de endereços**: ao digitar um caminho aparecem as subpastas que completam (Tab completa, ↑/↓ escolhem), e o botão ⌄ lista as pastas recentes.
+- **Pesquisa pelo índice do Windows**: ao pressionar Enter, os resultados por nome vêm primeiro do índice do Windows Search e a varredura do disco completa o resto (opção em Filtrar › "Usar índice do Windows").
+- "Abrir com…" no menu do Tabex (Windows).
+
 **Nuvem e menu nativo**
 - Painel lateral com a seção **Nuvem**: detecta automaticamente OneDrive (pessoal e comercial), Dropbox
   (pessoal e business), Nextcloud, ownCloud, Google Drive e iCloud Drive pelas configurações dos clientes
@@ -187,7 +194,6 @@ assets/              ícone (pasta azul) e gerador
 
 ## Roteiro
 
-- Usar o índice do Windows Search na pesquisa
 - Miniaturas de vídeo e de documentos fora do Windows
 - Arrastar arquivos entre janelas separadas
 

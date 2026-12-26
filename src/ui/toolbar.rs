@@ -518,6 +518,7 @@ fn search_box(ui: &mut Ui, app: &mut TabexApp, width: f32, actions: &mut Vec<Act
     let folder = app.session.active_tab().title();
     let show_hidden = app.session.show_hidden;
     let content_mode = app.session.search_content;
+    let use_index = app.session.use_index;
     let tab = app.session.active_tab_mut();
     let filter_active = tab.quick_filter.is_active();
     let frame = field_frame(ui);
@@ -557,7 +558,7 @@ fn search_box(ui: &mut Ui, app: &mut TabexApp, width: f32, actions: &mut Vec<Act
             if tab.search_text.trim().is_empty() {
                 tab.clear_search();
             } else {
-                tab.start_search_mode(show_hidden, content_mode);
+                tab.start_search_mode(show_hidden, content_mode, use_index);
             }
         }
         let _ = resp.on_hover_text(
@@ -634,6 +635,16 @@ fn search_box(ui: &mut Ui, app: &mut TabexApp, width: f32, actions: &mut Vec<Act
                         .changed()
                     {
                         actions.push(Action::ToggleSearchContent);
+                    }
+                    if crate::fs::search::index::available() {
+                        let mut ui_idx = use_index;
+                        if ui
+                            .checkbox(&mut ui_idx, "Usar índice do Windows")
+                            .on_hover_text("Resultados por nome chegam em instantes pelo índice do Windows Search; a varredura do disco completa o resto.")
+                            .changed()
+                        {
+                            actions.push(Action::ToggleUseIndex);
+                        }
                     }
                     ui.separator();
                     if ui

@@ -50,6 +50,13 @@ pub fn show(ui: &mut Ui, app: &mut TabexApp) {
                     thousands(s.hits.len() as u64),
                     thousands(s.scanned() as u64)
                 ));
+                if s.indexed() > 0 {
+                    ui.label(
+                        RichText::new(format!("{} do índice do Windows", thousands(s.indexed() as u64)))
+                            .small()
+                            .weak(),
+                    );
+                }
             }
         }
         if tab.quick_filter.is_active() {
