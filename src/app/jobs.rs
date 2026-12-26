@@ -272,6 +272,25 @@ impl TabexApp {
 
     /// Inicia (ou enfileira) uma colagem, perguntando sobre conflitos quando houver.
     pub(super) fn paste_clip(&mut self, clip: Clipboard, dest: PathBuf) {
+        // Itens copiados de dentro de um .zip: colar é extrair.
+        if let Some((zip, _)) = clip.paths.first().and_then(|p| crate::fs::archive::split(p)) {
+            let inner: Vec<String> = clip
+                .paths
+                .iter()
+                .filter_map(|p| crate::fs::archive::split(p).map(|(_, i)| i))
+                .collect();
+            let strip = inner
+                .first()
+                .and_then(|i| i.rsplit_once('/').map(|(p, _)| p.to_owned()))
+                .unwrap_or_default();
+            self.enqueue(QueuedOp::Extract {
+                zip,
+                inner,
+                strip,
+                dest,
+            });
+            return;
+        }
         let conflicts = ops::find_conflicts(&clip.paths, &dest, clip.cut);
         if conflicts.is_empty() {
             self.enqueue(QueuedOp::Paste {

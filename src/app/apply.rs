@@ -1,9 +1,28 @@
 use super::*;
+use crate::fs::archive;
+
+/// O caminho interno é uma pasta do .zip ("" é a raiz)?
+fn archive_is_dir(zip: &std::path::Path, inner: &str) -> bool {
+    if inner.is_empty() {
+        return true;
+    }
+    let (parent, name) = inner.rsplit_once('/').unwrap_or(("", inner));
+    archive::list(zip, parent)
+        .map(|l| l.iter().any(|e| e.name == name && e.is_dir))
+        .unwrap_or(false)
+}
 
 impl TabexApp {
     pub(super) fn open_paths(&mut self, paths: Vec<PathBuf>) {
-        let dirs: Vec<&PathBuf> = paths.iter().filter(|p| p.is_dir()).collect();
-        if paths.len() == 1 && dirs.len() == 1 {
+        // Pasta real, pasta dentro de um .zip ou o próprio .zip: navegar.
+        let navigable = |p: &PathBuf| {
+            p.is_dir()
+                || archive::is_zip_file(p)
+                || archive::split(p)
+                    .map(|(z, inner)| archive_is_dir(&z, &inner))
+                    .unwrap_or(false)
+        };
+        if paths.len() == 1 && navigable(&paths[0]) {
             self.session.active_tab_mut().navigate(paths[0].clone());
             self.dirty = true;
             return;
@@ -13,6 +32,16 @@ impl TabexApp {
             if p.is_dir() {
                 self.session.open_tab(g, p.clone());
                 self.dirty = true;
+            } else if let Some((zip, inner)) = archive::split(p).filter(|(_, inner)| !inner.is_empty()) {
+                // Arquivo dentro de um .zip: extrai para uma pasta temporária e abre.
+                match archive::extract_to_temp(&zip, &inner) {
+                    Ok(tmp) => {
+                        if let Err(e) = open::that_detached(&tmp) {
+                            self.error(format!("Não foi possível abrir \"{}\": {e}", tmp.display()));
+                        }
+                    }
+                    Err(e) => self.error(format!("Não foi possível extrair \"{inner}\": {e}")),
+                }
             } else if let Err(e) = open::that_detached(p) {
                 self.error(format!("Não foi possível abrir \"{}\": {e}", p.display()));
             }
@@ -59,11 +88,30 @@ impl TabexApp {
             self.toast(msg);
             return;
         }
+        // Dentro de um .zip a aba é somente leitura.
+        if self.session.active_tab().in_archive()
+            && matches!(
+                a,
+                Paste | Cut | Delete { .. } | Rename | NewFolder | NewFile | CompressSelected
+            )
+        {
+            self.toast("Dentro de um .zip é somente leitura — use Extrair ou copie para outra pasta");
+            return;
+        }
+        if let PasteInto(d) | DropFiles { dest: d, .. } = &a {
+            if archive::split(d).is_some() {
+                self.toast("Não é possível gravar dentro de um .zip");
+                return;
+            }
+        }
         match a {
             Navigate(p) => {
                 self.address_edit = None;
                 let p = expand_path(&p);
-                if p.is_dir() {
+                let in_zip = archive::split(&p)
+                    .map(|(z, inner)| archive_is_dir(&z, &inner))
+                    .unwrap_or(false);
+                if p.is_dir() || in_zip {
                     self.session.push_recent(&p);
                     self.session.active_tab_mut().navigate(p);
                     self.dirty = true;
@@ -644,6 +692,61 @@ impl TabexApp {
                     }
                 }
                 self.dirty = true;
+            }
+            ExtractHere(zip) => {
+                if let Some(dest) = zip.parent().map(|d| d.to_path_buf()) {
+                    self.enqueue(QueuedOp::Extract {
+                        zip,
+                        inner: Vec::new(),
+                        strip: String::new(),
+                        dest,
+                    });
+                }
+            }
+            ExtractToFolder(zip) => {
+                if let (Some(dir), Some(stem)) = (zip.parent(), zip.file_stem()) {
+                    let dest = ops::unique_path(dir, &stem.to_string_lossy());
+                    self.enqueue(QueuedOp::Extract {
+                        zip,
+                        inner: Vec::new(),
+                        strip: String::new(),
+                        dest,
+                    });
+                }
+            }
+            ExtractSelected => {
+                let tab = self.session.active_tab();
+                if let Some((zip, here)) = archive::split(&tab.path) {
+                    let inner: Vec<String> = tab
+                        .selected_paths()
+                        .iter()
+                        .filter_map(|p| archive::split(p).map(|(_, i)| i))
+                        .collect();
+                    if let Some(dest) = zip.parent().map(|d| d.to_path_buf()) {
+                        self.enqueue(QueuedOp::Extract {
+                            zip,
+                            inner,
+                            strip: here,
+                            dest,
+                        });
+                    }
+                }
+            }
+            CompressSelected => {
+                let tab = self.session.active_tab();
+                let paths = tab.selected_paths();
+                if let Some(first) = paths.first() {
+                    let base = if paths.len() == 1 {
+                        first
+                            .file_stem()
+                            .map(|s| s.to_string_lossy().into_owned())
+                            .unwrap_or_else(|| "Arquivos".into())
+                    } else {
+                        tab.title()
+                    };
+                    let dest_zip = ops::unique_path(&tab.path, &format!("{base}.zip"));
+                    self.enqueue(QueuedOp::Compress { paths, dest_zip });
+                }
             }
             OpenWith(p) => {
                 if let Err(e) = platform::open_with(&p) {

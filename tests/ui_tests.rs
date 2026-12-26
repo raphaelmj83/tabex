@@ -166,3 +166,51 @@ fn hiding_a_column_removes_it_from_the_list() {
     assert!(h.get_all_by_label("TXT").count() >= 1, "coluna Extensão visível");
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn zip_opens_as_folder_and_is_read_only() {
+    use std::io::Write;
+    let dir = temp_dir("zipui");
+    let zip_path = dir.join("pacote.zip");
+    {
+        let mut w = zip::ZipWriter::new(std::fs::File::create(&zip_path).unwrap());
+        let o = zip::write::SimpleFileOptions::default();
+        w.start_file("dentro.txt", o).unwrap();
+        w.write_all(b"conteudo").unwrap();
+        w.finish().unwrap();
+    }
+    let mut h = harness(&dir);
+    h.state_mut().pending.push(Action::Navigate(zip_path.clone()));
+    for _ in 0..100 {
+        h.step();
+        if h.state()
+            .session
+            .active_tab()
+            .listing
+            .iter()
+            .any(|e| e.name == "dentro.txt")
+        {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    h.run_steps(3);
+    assert_eq!(h.state().session.active_tab().path, zip_path);
+    assert!(h.get_all_by_label("dentro.txt").count() >= 1);
+    // somente leitura: "Nova pasta" não abre o diálogo
+    h.state_mut().pending.push(Action::NewFolder);
+    h.run_steps(3);
+    assert!(matches!(h.state().dialog, tabex::ui::dialogs::Dialog::None));
+    // extrair para a pasta do zip
+    h.state_mut().pending.push(Action::SelectAll);
+    h.state_mut().pending.push(Action::ExtractSelected);
+    for _ in 0..200 {
+        h.step();
+        if dir.join("dentro.txt").exists() && h.state().ops.is_empty() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert_eq!(std::fs::read(dir.join("dentro.txt")).unwrap(), b"conteudo");
+    std::fs::remove_dir_all(&dir).unwrap();
+}

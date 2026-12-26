@@ -302,7 +302,7 @@ impl Session {
         for w in &mut self.windows {
             for g in &mut w.groups {
                 for t in &mut g.tabs {
-                    if !t.path.is_dir() {
+                    if !t.path.is_dir() && crate::fs::archive::split(&t.path).is_none() {
                         let mut p = t.path.clone();
                         while !p.is_dir() {
                             match p.parent() {

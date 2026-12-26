@@ -1,4 +1,5 @@
-use crate::fs::entry::{natural_cmp, read_dir, FileEntry};
+use crate::fs::archive::read_any as read_dir;
+use crate::fs::entry::{natural_cmp, FileEntry};
 use crate::fs::filter::{DateBucket, Query, QuickFilter};
 use crate::fs::search::SearchJob;
 use serde::{Deserialize, Serialize};
@@ -231,6 +232,11 @@ impl Tab {
         } else {
             name
         }
+    }
+
+    /// A aba está dentro de um arquivo .zip (somente leitura)?
+    pub fn in_archive(&self) -> bool {
+        crate::fs::archive::split(&self.path).is_some()
     }
 
     pub fn is_searching(&self) -> bool {
@@ -865,6 +871,39 @@ mod tests {
         assert_eq!(headers[0], "Pasta de arquivos");
         assert!(headers.contains(&"Documento de Texto".to_owned()));
         assert_eq!(t.visible_count(), 5);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn navigates_inside_a_zip_like_a_folder() {
+        use std::io::Write;
+        let dir = tmp_dir("zipnav");
+        let zip = dir.join("pacote.zip");
+        {
+            let mut w = zip::ZipWriter::new(std::fs::File::create(&zip).unwrap());
+            let o = zip::write::SimpleFileOptions::default();
+            w.start_file("leia.txt", o).unwrap();
+            w.write_all(b"oi").unwrap();
+            w.start_file("docs/contrato.txt", o).unwrap();
+            w.write_all(b"clausulas").unwrap();
+            w.finish().unwrap();
+        }
+        let mut t = Tab::new(1, dir.clone());
+        assert!(!t.in_archive());
+        t.navigate(zip.clone());
+        t.reload_blocking(false);
+        assert!(t.in_archive() && t.error.is_none());
+        assert_eq!(names(&t), vec!["docs", "leia.txt"]);
+        t.navigate(zip.join("docs"));
+        t.reload_blocking(false);
+        assert_eq!(names(&t), vec!["contrato.txt"]);
+        assert_eq!(t.source()[0].size, 9);
+        // subir: docs -> raiz do zip -> pasta real
+        assert!(t.up());
+        assert_eq!(t.path, zip);
+        assert!(t.up());
+        assert_eq!(t.path, dir);
+        assert!(!t.in_archive());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

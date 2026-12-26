@@ -166,7 +166,7 @@ impl OpControl {
     }
 
     /// Cancelado? Se pausado, espera. Chamado com frequência pela thread da operação.
-    fn check(&self) -> io::Result<()> {
+    pub(crate) fn check(&self) -> io::Result<()> {
         loop {
             if self.cancel.load(Ordering::Relaxed) {
                 return Err(io::Error::other(CANCEL_MSG));
@@ -297,6 +297,36 @@ pub struct OpJob {
     handle: Option<std::thread::JoinHandle<()>>,
 }
 
+/// Inicia uma operação em segundo plano a partir de um corpo que recebe o progresso e o controle.
+pub(crate) fn spawn_job(
+    label: &str,
+    refresh: Vec<PathBuf>,
+    undo: UndoTemplate,
+    body: impl FnOnce(&Arc<Mutex<OpProgress>>, &OpControl) -> io::Result<()> + Send + 'static,
+) -> OpJob {
+    let progress = Arc::new(Mutex::new(OpProgress {
+        label: label.to_owned(),
+        ..Default::default()
+    }));
+    let control = OpControl::new();
+    let (prog, ctrl) = (progress.clone(), control.clone());
+    let handle = std::thread::Builder::new()
+        .name("tabex-op".into())
+        .spawn(move || {
+            let result = body(&prog, &ctrl);
+            finish(&prog, result.map_err(|e| e.to_string()));
+        })
+        .ok();
+    OpJob {
+        progress,
+        refresh,
+        undo,
+        push_to: Stack::Undo,
+        control,
+        handle,
+    }
+}
+
 /// Operação ainda não iniciada (fila).
 #[derive(Clone, Debug)]
 pub enum QueuedOp {
@@ -313,6 +343,18 @@ pub enum QueuedOp {
         entry: UndoEntry,
         undo: bool,
     },
+    /// Extrai de `zip` as entradas que começam com algum prefixo de `inner` (vazio = tudo),
+    /// removendo `strip` do início dos nomes, para a pasta `dest`.
+    Extract {
+        zip: PathBuf,
+        inner: Vec<String>,
+        strip: String,
+        dest: PathBuf,
+    },
+    Compress {
+        paths: Vec<PathBuf>,
+        dest_zip: PathBuf,
+    },
 }
 
 impl QueuedOp {
@@ -327,6 +369,8 @@ impl QueuedOp {
                 )
             }
             QueuedOp::Delete { paths, .. } => format!("Excluir {} {}", paths.len(), plural(paths.len())),
+            QueuedOp::Extract { zip, .. } => format!("Extrair {}", file_label(zip)),
+            QueuedOp::Compress { dest_zip, .. } => format!("Compactar em {}", file_label(dest_zip)),
             QueuedOp::UndoRedo { entry, undo } => {
                 format!("{} {}", if *undo { "Desfazer" } else { "Refazer" }, entry.label)
             }
@@ -338,8 +382,21 @@ impl QueuedOp {
             QueuedOp::Paste { clip, dest, policy } => start_paste_with(&clip, &dest, policy),
             QueuedOp::Delete { paths, permanent } => start_delete(paths, permanent),
             QueuedOp::UndoRedo { entry, undo } => start_undo_redo(entry, undo),
+            QueuedOp::Extract {
+                zip,
+                inner,
+                strip,
+                dest,
+            } => super::archive::start_extract(zip, inner, strip, dest),
+            QueuedOp::Compress { paths, dest_zip } => super::archive::start_compress(paths, dest_zip),
         }
     }
+}
+
+fn file_label(p: &Path) -> String {
+    p.file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default()
 }
 
 const CANCEL_MSG: &str = "__cancelado__";
@@ -474,7 +531,7 @@ fn begin_counting(progress: &Arc<Mutex<OpProgress>>, paths: &[PathBuf], ctrl: &O
     }
 }
 
-fn set_current(progress: &Arc<Mutex<OpProgress>>, path: &Path) {
+pub(crate) fn set_current(progress: &Arc<Mutex<OpProgress>>, path: &Path) {
     if let Ok(mut p) = progress.lock() {
         p.current = path
             .file_name()
@@ -483,13 +540,13 @@ fn set_current(progress: &Arc<Mutex<OpProgress>>, path: &Path) {
     }
 }
 
-fn tick(progress: &Arc<Mutex<OpProgress>>) {
+pub(crate) fn tick(progress: &Arc<Mutex<OpProgress>>) {
     if let Ok(mut p) = progress.lock() {
         p.done += 1;
     }
 }
 
-fn add_bytes(progress: &Arc<Mutex<OpProgress>>, n: u64) {
+pub(crate) fn add_bytes(progress: &Arc<Mutex<OpProgress>>, n: u64) {
     if let Ok(mut p) = progress.lock() {
         p.done_bytes += n;
     }

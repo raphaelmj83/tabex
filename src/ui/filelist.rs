@@ -388,6 +388,9 @@ pub fn show(ui: &mut Ui, app: &mut TabexApp) {
                         } else {
                             actions.push(Action::Navigate(e.path));
                         }
+                    } else if e.ext == "zip" && !mods.command && !tab.in_archive() {
+                        // Duplo clique num .zip entra nele; Ctrl+duplo clique abre no programa padrão.
+                        actions.push(Action::Navigate(e.path));
                     } else {
                         actions.push(Action::Open(vec![e.path]));
                     }
@@ -595,7 +598,28 @@ pub fn item_menu(ui: &mut Ui, e: &FileEntry, tab: &Tab, menu: &MenuCtx, actions:
     if ui.add(Button::new("Abrir").shortcut_text("Enter")).clicked() {
         actions.push(Action::OpenSelected);
     }
-    if !e.is_dir && !multi && menu.native && ui.button("Abrir com…").clicked() {
+    let in_zip = tab.in_archive();
+    if in_zip {
+        if ui.button("📦 Extrair para a pasta do .zip").clicked() {
+            actions.push(Action::ExtractSelected);
+        }
+    } else if e.ext == "zip" && !e.is_dir && !multi {
+        if ui.button("📦 Extrair aqui").clicked() {
+            actions.push(Action::ExtractHere(e.path.clone()));
+        }
+        let stem = e
+            .path
+            .file_stem()
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        if ui.button(format!("📦 Extrair para \"{stem}\"")).clicked() {
+            actions.push(Action::ExtractToFolder(e.path.clone()));
+        }
+    }
+    if !in_zip && ui.button("🗜 Compactar em .zip").clicked() {
+        actions.push(Action::CompressSelected);
+    }
+    if !e.is_dir && !multi && !in_zip && menu.native && ui.button("Abrir com…").clicked() {
         actions.push(Action::OpenWith(e.path.clone()));
     }
     if e.is_dir && !multi {

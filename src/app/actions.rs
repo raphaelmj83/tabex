@@ -135,6 +135,12 @@ pub enum Action {
     SetSort(SortKey),
     ToggleColumn(ColumnId),
     SetColumnWidths(Vec<(ColumnId, f32)>),
+    /// Extrai o .zip na pasta onde ele está / numa pasta com o nome dele.
+    ExtractHere(PathBuf),
+    ExtractToFolder(PathBuf),
+    /// Extrai os itens selecionados (aba dentro de um .zip) para a pasta do .zip.
+    ExtractSelected,
+    CompressSelected,
     /// Diálogo "Abrir com" do sistema (Windows).
     OpenWith(PathBuf),
     SetSortAsc(bool),
