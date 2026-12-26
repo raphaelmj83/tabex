@@ -7,7 +7,7 @@ use crate::fs::sysclip;
 use crate::fs::thumbs::ThumbService;
 use crate::model::color::GroupColor;
 use crate::model::session::Session;
-use crate::model::tab::{GroupBy, SortKey, Tab};
+use crate::model::tab::{ColumnId, GroupBy, SortKey, Tab};
 use crate::platform::{self, MenuExtra};
 use crate::shortcuts;
 use crate::ui;
@@ -48,6 +48,11 @@ pub struct TabexApp {
     pub preview_cache: crate::ui::preview::PreviewCache,
     /// Pasta sob o ponteiro durante um arrasto vindo de fora (para o aviso visual).
     pub hovering_external: bool,
+    /// Autocompletar da barra de endereços: (texto consultado, sugestões) e item realçado.
+    pub addr_suggest: (String, Vec<PathBuf>),
+    pub addr_sel: usize,
+    /// Devolver o foco ao campo de endereço com o cursor no fim.
+    pub addr_refocus: bool,
     /// Renderizando uma janela separada (viewport) neste momento.
     pub in_detached: bool,
     /// Viewport a focar no próximo quadro (clique numa janela separada).
@@ -106,6 +111,9 @@ impl TabexApp {
             thumbs: Some(ThumbService::new()),
             preview_cache: Default::default(),
             hovering_external: false,
+            addr_suggest: (String::new(), Vec::new()),
+            addr_sel: 0,
+            addr_refocus: false,
             in_detached: false,
             focus_viewport: None,
             persist: true,
@@ -154,6 +162,9 @@ impl TabexApp {
             thumbs: None,
             preview_cache: Default::default(),
             hovering_external: false,
+            addr_suggest: (String::new(), Vec::new()),
+            addr_sel: 0,
+            addr_refocus: false,
             in_detached: false,
             focus_viewport: None,
             persist: false,

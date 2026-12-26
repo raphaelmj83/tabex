@@ -1,6 +1,6 @@
 use super::color::GroupColor;
 use super::group::TabGroup;
-use super::tab::Tab;
+use super::tab::{ColumnId, Tab};
 use super::window::Workspace;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -33,6 +33,13 @@ pub struct Session {
     pub preview_visible: bool,
     /// Pesquisa recursiva também dentro do conteúdo dos arquivos.
     pub search_content: bool,
+    /// Colunas visíveis na lista em detalhes (além de Nome) e larguras lembradas.
+    pub columns: Vec<ColumnId>,
+    pub col_widths: Vec<(ColumnId, f32)>,
+    /// Pastas visitadas recentemente (mais recente primeiro).
+    pub recent: Vec<PathBuf>,
+    /// Usa o índice do Windows Search na pesquisa em subpastas.
+    pub use_index: bool,
 }
 
 /// Formato gravado em disco (versão 2: com janelas).
@@ -54,6 +61,10 @@ struct SessionFileRef<'a> {
     view_icons: bool,
     preview_visible: bool,
     search_content: bool,
+    columns: &'a [ColumnId],
+    col_widths: &'a [(ColumnId, f32)],
+    recent: &'a [PathBuf],
+    use_index: bool,
 }
 
 #[derive(Deserialize)]
@@ -93,6 +104,14 @@ struct SessionFile {
     preview_visible: bool,
     #[serde(default)]
     search_content: bool,
+    #[serde(default = "ColumnId::defaults")]
+    columns: Vec<ColumnId>,
+    #[serde(default)]
+    col_widths: Vec<(ColumnId, f32)>,
+    #[serde(default)]
+    recent: Vec<PathBuf>,
+    #[serde(default = "yes")]
+    use_index: bool,
 }
 
 fn yes() -> bool {
@@ -175,6 +194,10 @@ impl Session {
             view_icons: f.view_icons,
             preview_visible: f.preview_visible,
             search_content: f.search_content,
+            columns: f.columns,
+            col_widths: f.col_widths,
+            recent: f.recent,
+            use_index: f.use_index,
         };
         if s.active_window >= s.windows.len() {
             s.active_window = 0;
@@ -209,6 +232,10 @@ impl Session {
             view_icons: self.view_icons,
             preview_visible: self.preview_visible,
             search_content: self.search_content,
+            columns: &self.columns,
+            col_widths: &self.col_widths,
+            recent: &self.recent,
+            use_index: self.use_index,
         };
         let json = serde_json::to_string_pretty(&file).map_err(std::io::Error::other);
         self.unstash_active();
@@ -251,6 +278,10 @@ impl Session {
             view_icons: false,
             preview_visible: false,
             search_content: false,
+            columns: ColumnId::defaults(),
+            col_widths: Vec::new(),
+            recent: Vec::new(),
+            use_index: true,
         };
         let wid = s.alloc_id();
         s.windows.push(Workspace::new(wid, "Principal", GroupColor::Blue));
@@ -710,6 +741,31 @@ impl Session {
 
     // ------------------------------------------------------------------ fixados
 
+    /// Registra uma pasta visitada (sem duplicar, no máximo 15).
+    pub fn push_recent(&mut self, p: &Path) {
+        self.recent.retain(|x| x != p);
+        self.recent.insert(0, p.to_path_buf());
+        self.recent.truncate(15);
+    }
+
+    pub fn toggle_column(&mut self, c: ColumnId) {
+        if let Some(i) = self.columns.iter().position(|x| *x == c) {
+            self.columns.remove(i);
+        } else {
+            // Mantém a ordem canônica das colunas.
+            self.columns.push(c);
+            self.columns.sort_by_key(|x| ColumnId::ALL.iter().position(|y| y == x));
+        }
+    }
+
+    pub fn column_width(&self, c: ColumnId) -> f32 {
+        self.col_widths
+            .iter()
+            .find(|(x, _)| *x == c)
+            .map(|(_, w)| *w)
+            .unwrap_or_else(|| c.default_width())
+    }
+
     pub fn is_pinned(&self, p: &Path) -> bool {
         self.pinned.iter().any(|x| x == p)
     }
@@ -926,6 +982,10 @@ mod tests {
             view_icons: false,
             preview_visible: false,
             search_content: false,
+            columns: &s.columns,
+            col_widths: &s.col_widths,
+            recent: &s.recent,
+            use_index: true,
         })
         .unwrap();
         s.unstash_active();
@@ -984,6 +1044,38 @@ mod tests {
             serde_json::from_str(r#"{"id":1,"name":"G","color":"Green","active":0,"collapsed":false,"tabs":[]}"#)
                 .unwrap();
         assert!(!old.locked);
+    }
+
+    #[test]
+    fn columns_and_recent_folders() {
+        let mut s = Session::fresh();
+        assert_eq!(s.columns, ColumnId::defaults());
+        s.toggle_column(ColumnId::Kind);
+        assert_eq!(s.columns, vec![ColumnId::Modified, ColumnId::Size]);
+        s.toggle_column(ColumnId::Created);
+        s.toggle_column(ColumnId::Kind);
+        // a ordem canônica é mantida ao religar
+        assert_eq!(
+            s.columns,
+            vec![ColumnId::Modified, ColumnId::Kind, ColumnId::Size, ColumnId::Created]
+        );
+        assert_eq!(s.column_width(ColumnId::Size), ColumnId::Size.default_width());
+        s.col_widths.push((ColumnId::Size, 123.0));
+        assert_eq!(s.column_width(ColumnId::Size), 123.0);
+
+        for i in 0..20 {
+            s.push_recent(Path::new(&format!("/r{i}")));
+        }
+        s.push_recent(Path::new("/r5"));
+        assert_eq!(s.recent.len(), 15);
+        assert_eq!(s.recent[0], PathBuf::from("/r5"));
+        assert_eq!(s.recent.iter().filter(|p| p.as_path() == Path::new("/r5")).count(), 1);
+
+        // sessões antigas (sem os campos) carregam com os padrões
+        let legacy = r#"{"groups":[],"active_group":0,"pinned":[],"show_hidden":false,"dark_theme":false,"sidebar_visible":true,"next_id":3,"groups_created":1}"#;
+        let old = Session::from_file(serde_json::from_str(legacy).unwrap());
+        assert_eq!(old.columns, ColumnId::defaults());
+        assert!(old.recent.is_empty() && old.col_widths.is_empty() && old.use_index);
     }
 
     #[test]

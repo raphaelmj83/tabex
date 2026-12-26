@@ -64,6 +64,7 @@ impl TabexApp {
                 self.address_edit = None;
                 let p = expand_path(&p);
                 if p.is_dir() {
+                    self.session.push_recent(&p);
                     self.session.active_tab_mut().navigate(p);
                     self.dirty = true;
                 } else if p.is_file() {
@@ -631,6 +632,24 @@ impl TabexApp {
             CursorEnd(ext) => self.session.active_tab_mut().move_cursor_end(ext),
             TypeAhead(s) => self.session.active_tab_mut().type_ahead(&s),
 
+            ToggleColumn(c) => {
+                self.session.toggle_column(c);
+                self.dirty = true;
+            }
+            SetColumnWidths(w) => {
+                for (c, width) in w {
+                    match self.session.col_widths.iter_mut().find(|(x, _)| *x == c) {
+                        Some(slot) => slot.1 = width,
+                        None => self.session.col_widths.push((c, width)),
+                    }
+                }
+                self.dirty = true;
+            }
+            OpenWith(p) => {
+                if let Err(e) = platform::open_with(&p) {
+                    self.toast(format!("Abrir com: {e}"));
+                }
+            }
             SetSort(k) => {
                 self.session.active_tab_mut().set_sort(k);
                 self.dirty = true;

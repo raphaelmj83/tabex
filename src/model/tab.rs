@@ -14,6 +14,8 @@ pub enum SortKey {
     Modified,
     Kind,
     Size,
+    Created,
+    Ext,
 }
 
 impl SortKey {
@@ -23,6 +25,55 @@ impl SortKey {
             SortKey::Modified => "Data de modificação",
             SortKey::Kind => "Tipo",
             SortKey::Size => "Tamanho",
+            SortKey::Created => "Data de criação",
+            SortKey::Ext => "Extensão",
+        }
+    }
+}
+
+/// Colunas opcionais da lista em detalhes (a coluna Nome é fixa).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum ColumnId {
+    Modified,
+    Kind,
+    Size,
+    Created,
+    Ext,
+}
+
+impl ColumnId {
+    pub const ALL: [ColumnId; 5] = [
+        ColumnId::Modified,
+        ColumnId::Kind,
+        ColumnId::Size,
+        ColumnId::Created,
+        ColumnId::Ext,
+    ];
+
+    pub fn defaults() -> Vec<ColumnId> {
+        vec![ColumnId::Modified, ColumnId::Kind, ColumnId::Size]
+    }
+
+    pub fn sort_key(self) -> SortKey {
+        match self {
+            ColumnId::Modified => SortKey::Modified,
+            ColumnId::Kind => SortKey::Kind,
+            ColumnId::Size => SortKey::Size,
+            ColumnId::Created => SortKey::Created,
+            ColumnId::Ext => SortKey::Ext,
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        self.sort_key().label()
+    }
+
+    pub fn default_width(self) -> f32 {
+        match self {
+            ColumnId::Modified | ColumnId::Created => 150.0,
+            ColumnId::Kind => 180.0,
+            ColumnId::Size => 90.0,
+            ColumnId::Ext => 80.0,
         }
     }
 }
@@ -455,6 +506,8 @@ impl Tab {
                 SortKey::Modified => a.modified.cmp(&b.modified),
                 SortKey::Kind => a.type_label.cmp(&b.type_label),
                 SortKey::Size => a.size.cmp(&b.size),
+                SortKey::Created => a.created.cmp(&b.created),
+                SortKey::Ext => a.ext.cmp(&b.ext),
             };
             let primary = if asc { primary } else { primary.reverse() };
             primary.then_with(|| natural_cmp(&a.name_lower, &b.name_lower))
@@ -518,7 +571,7 @@ impl Tab {
             self.sort_asc = !self.sort_asc;
         } else {
             self.sort_key = key;
-            self.sort_asc = !matches!(key, SortKey::Modified | SortKey::Size);
+            self.sort_asc = !matches!(key, SortKey::Modified | SortKey::Size | SortKey::Created);
         }
         self.rebuild_rows();
     }

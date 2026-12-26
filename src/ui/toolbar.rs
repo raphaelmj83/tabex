@@ -284,27 +284,8 @@ fn address_bar(ui: &mut Ui, app: &mut TabexApp, width: f32, actions: &mut Vec<Ac
         ui.set_min_size(vec2(width - 14.0, 26.0));
         ui.set_max_width(width - 14.0);
         ui.spacing_mut().item_spacing.x = 0.0;
-        if let Some(text) = app.address_edit.as_mut() {
-            let resp = ui.add(
-                TextEdit::singleline(text)
-                    .id(egui::Id::unique("address_edit"))
-                    .desired_width(f32::INFINITY)
-                    .frame(Frame::NONE)
-                    .align(egui::Align2::LEFT_CENTER),
-            );
-            if app.focus_address {
-                resp.request_focus();
-                select_all_text(ui, resp.id, text.chars().count());
-                app.focus_address = false;
-            }
-            let enter = ui.input(|i| i.key_pressed(Key::Enter));
-            let esc = ui.input(|i| i.key_pressed(Key::Escape));
-            if resp.lost_focus() || esc {
-                if enter && !esc {
-                    actions.push(Action::Navigate(PathBuf::from(text.trim())));
-                }
-                app.address_edit = None;
-            }
+        if app.address_edit.is_some() {
+            address_edit(ui, app, actions);
             return;
         }
 
@@ -349,9 +330,24 @@ fn address_bar(ui: &mut Ui, app: &mut TabexApp, width: f32, actions: &mut Vec<Ac
             });
             crumb_menu(ui, p, actions);
         }
-        // Área vazia: clique para editar.
-        let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width().max(8.0), 24.0), Sense::click());
+        // Área vazia: clique para editar (reserva espaço para o botão de histórico).
+        let (r, resp) = ui.allocate_exact_size(vec2((ui.available_width() - 26.0).max(8.0), 24.0), Sense::click());
         let _ = r;
+        let recent = app.session.recent.clone();
+        ui.menu_button(RichText::new("⌄").size(14.0), |ui| {
+            ui.set_min_width(320.0);
+            ui.label(RichText::new("Pastas recentes").strong());
+            if recent.is_empty() {
+                ui.weak("(nenhuma ainda)");
+            }
+            for p in &recent {
+                if ui.button(format!("📁 {}", p.display())).clicked() {
+                    actions.push(Action::Navigate(p.clone()));
+                }
+            }
+        })
+        .response
+        .on_hover_text("Pastas recentes");
         if resp.clicked() {
             actions.push(Action::FocusAddress);
         }
@@ -359,6 +355,110 @@ fn address_bar(ui: &mut Ui, app: &mut TabexApp, width: f32, actions: &mut Vec<Ac
             ui.ctx().set_cursor_icon(egui::CursorIcon::Text);
         }
     });
+}
+
+/// Campo de edição do endereço com autocompletar de pastas (Tab completa, ↑/↓ escolhem).
+fn address_edit(ui: &mut Ui, app: &mut TabexApp, actions: &mut Vec<Action>) {
+    let id = egui::Id::unique("address_edit");
+    let focused = ui.memory(|m| m.has_focus(id));
+    // Teclas do autocompletar são consumidas antes do campo (Tab não troca o foco).
+    let (mut tab_key, mut down, mut up) = (false, false, false);
+    if focused && !app.addr_suggest.1.is_empty() {
+        ui.input_mut(|i| {
+            tab_key = i.consume_key(egui::Modifiers::NONE, Key::Tab);
+            down = i.consume_key(egui::Modifiers::NONE, Key::ArrowDown);
+            up = i.consume_key(egui::Modifiers::NONE, Key::ArrowUp);
+        });
+    }
+    let n = app.addr_suggest.1.len();
+    if down && n > 0 {
+        app.addr_sel = (app.addr_sel + 1) % n;
+    }
+    if up && n > 0 {
+        app.addr_sel = (app.addr_sel + n - 1) % n;
+    }
+    let mut chosen: Option<PathBuf> = None;
+    if tab_key {
+        chosen = app.addr_suggest.1.get(app.addr_sel).cloned();
+    }
+
+    let Some(text) = app.address_edit.as_mut() else { return };
+    let resp = ui.add(
+        TextEdit::singleline(text)
+            .id(id)
+            .desired_width(f32::INFINITY)
+            .frame(Frame::NONE)
+            .align(egui::Align2::LEFT_CENTER),
+    );
+    if app.focus_address {
+        resp.request_focus();
+        select_all_text(ui, resp.id, text.chars().count());
+        app.focus_address = false;
+    }
+    // Sugestões: recalculadas só quando o texto muda.
+    if app.addr_suggest.0 != *text {
+        app.addr_suggest = (text.clone(), crate::fs::complete::complete_dir(text, 12));
+        app.addr_sel = 0;
+    }
+
+    // Lista de sugestões abaixo do campo.
+    let mut over_popup = false;
+    if !app.addr_suggest.1.is_empty() {
+        let pos = resp.rect.left_bottom() + vec2(-6.0, 6.0);
+        let area = egui::Area::new(egui::Id::unique("address_suggestions"))
+            .order(egui::Order::Foreground)
+            .fixed_pos(pos)
+            .show(ui.ctx(), |ui| {
+                Frame::popup(ui.style()).show(ui, |ui| {
+                    ui.set_min_width(resp.rect.width().min(520.0));
+                    for (i, p) in app.addr_suggest.1.iter().enumerate() {
+                        let name = p
+                            .file_name()
+                            .map(|x| x.to_string_lossy().into_owned())
+                            .unwrap_or_default();
+                        if ui.selectable_label(i == app.addr_sel, format!("📁 {name}")).clicked() {
+                            chosen = Some(p.clone());
+                        }
+                    }
+                    ui.label(RichText::new("Tab completa · ↑/↓ escolhem · Enter abre").weak().small());
+                });
+            });
+        over_popup = ui
+            .ctx()
+            .pointer_hover_pos()
+            .map(|p| area.response.rect.contains(p))
+            .unwrap_or(false);
+    }
+
+    if let Some(p) = chosen {
+        let sep = std::path::MAIN_SEPARATOR;
+        let mut t = p.to_string_lossy().into_owned();
+        if !t.ends_with(sep) {
+            t.push(sep);
+        }
+        *text = t;
+        app.addr_refocus = true;
+    }
+    if app.addr_refocus {
+        resp.request_focus();
+        if let Some(mut state) = TextEdit::load_state(ui.ctx(), id) {
+            let end = egui::text::CCursor::new(text.chars().count());
+            state.cursor.set_char_range(Some(egui::text::CCursorRange::one(end)));
+            state.store(ui.ctx(), id);
+        }
+        app.addr_refocus = false;
+        return;
+    }
+
+    let enter = ui.input(|i| i.key_pressed(Key::Enter));
+    let esc = ui.input(|i| i.key_pressed(Key::Escape));
+    if esc || (resp.lost_focus() && !over_popup) {
+        if enter && !esc {
+            actions.push(Action::Navigate(PathBuf::from(text.trim())));
+        }
+        app.address_edit = None;
+        app.addr_suggest = (String::new(), Vec::new());
+    }
 }
 
 /// Separador "›" com menu das subpastas (como no Explorador).

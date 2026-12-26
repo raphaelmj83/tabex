@@ -133,6 +133,10 @@ pub enum Action {
     TypeAhead(String),
 
     SetSort(SortKey),
+    ToggleColumn(ColumnId),
+    SetColumnWidths(Vec<(ColumnId, f32)>),
+    /// Diálogo "Abrir com" do sistema (Windows).
+    OpenWith(PathBuf),
     SetSortAsc(bool),
     SetGroupBy(GroupBy),
     ToggleHidden,

@@ -151,3 +151,18 @@ fn locked_tab_survives_ctrl_w_until_unlocked() {
     assert_eq!(h.state().session.groups[0].tabs.len(), 1);
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn hiding_a_column_removes_it_from_the_list() {
+    use tabex::model::tab::ColumnId;
+    let dir = temp_dir("columns");
+    let mut h = harness(&dir);
+    assert!(h.get_all_by_label("Documento de Texto").count() >= 1);
+    h.state_mut().pending.push(Action::ToggleColumn(ColumnId::Kind));
+    h.run_steps(3);
+    assert!(h.query_by_label("Documento de Texto").is_none(), "coluna Tipo oculta");
+    h.state_mut().pending.push(Action::ToggleColumn(ColumnId::Ext));
+    h.run_steps(3);
+    assert!(h.get_all_by_label("TXT").count() >= 1, "coluna Extensão visível");
+    std::fs::remove_dir_all(&dir).unwrap();
+}

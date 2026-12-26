@@ -1,7 +1,7 @@
 use crate::app::{Action, TabexApp};
 use crate::fs::entry::{format_date, format_size_kb, FileEntry};
 use crate::fs::ops;
-use crate::model::tab::{GroupBy, Row, SortKey, Tab};
+use crate::model::tab::{ColumnId, GroupBy, Row, SortKey, Tab};
 use crate::ui::dnd::{self, FileDrag};
 use crate::ui::theme::accent;
 use egui::{
@@ -45,6 +45,8 @@ pub fn show(ui: &mut Ui, app: &mut TabexApp) {
     };
     let view_icons = app.session.view_icons;
     let thumbs = app.thumbs.as_ref();
+    let col_ids: Vec<ColumnId> = app.session.columns.clone();
+    let columns: Vec<(ColumnId, f32)> = col_ids.iter().map(|c| (*c, app.session.column_width(*c))).collect();
     let tab: &mut Tab = &mut app.session.groups[g].tabs[t];
 
     let bg_rect = ui.max_rect();
@@ -81,6 +83,7 @@ pub fn show(ui: &mut Ui, app: &mut TabexApp) {
         Rect::from_two_pos(start, now)
     });
 
+    let mut changed_widths: Option<Vec<(ColumnId, f32)>> = None;
     if view_icons {
         crate::ui::gridview::show(
             ui,
@@ -98,17 +101,18 @@ pub fn show(ui: &mut Ui, app: &mut TabexApp) {
         let source = tab_ref.source();
         let row_h = 24.0;
         let mut builder = TableBuilder::new(ui)
-            .id_salt(("filelist", tab_ref.id))
+            // O mesmo conjunto de colunas compartilha larguras entre todas as abas.
+            .id_salt(("filelist", &col_ids, searching))
             .striped(false)
             .resizable(true)
             .auto_shrink([false, false])
             .drag_to_scroll(egui::scroll_area::DragScroll::Never)
             .sense(Sense::click_and_drag())
             .cell_layout(Layout::left_to_right(Align::Center))
-            .column(Column::remainder().at_least(200.0).clip(true))
-            .column(Column::initial(150.0).at_least(90.0).clip(true))
-            .column(Column::initial(180.0).at_least(80.0).clip(true))
-            .column(Column::initial(90.0).at_least(60.0).clip(true));
+            .column(Column::remainder().at_least(200.0).clip(true));
+        for (_, w) in &columns {
+            builder = builder.column(Column::initial(*w).at_least(50.0).clip(true));
+        }
         if searching {
             builder = builder.column(Column::initial(280.0).at_least(100.0).clip(true));
         }
@@ -136,18 +140,25 @@ pub fn show(ui: &mut Ui, app: &mut TabexApp) {
             if b.clicked() {
                 actions.push(Action::SetSort(key));
             }
+            b.context_menu(|ui| columns_menu(ui, &col_ids, actions));
         };
+        let mut seen_widths: Vec<(ColumnId, f32)> = Vec::new();
 
         builder
             .header(26.0, |mut header| {
                 header.col(|ui| header_col(ui, SortKey::Name, "Nome", &mut actions));
-                header.col(|ui| header_col(ui, SortKey::Modified, "Data de modificação", &mut actions));
-                header.col(|ui| header_col(ui, SortKey::Kind, "Tipo", &mut actions));
-                header.col(|ui| {
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        header_col(ui, SortKey::Size, "Tamanho", &mut actions);
+                for (c, _) in &columns {
+                    let (rect, _) = header.col(|ui| {
+                        if *c == ColumnId::Size {
+                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                header_col(ui, c.sort_key(), c.label(), &mut actions);
+                            });
+                        } else {
+                            header_col(ui, c.sort_key(), c.label(), &mut actions);
+                        }
                     });
-                });
+                    seen_widths.push((*c, rect.width()));
+                }
                 if searching {
                     header.col(|ui| {
                         ui.add_space(6.0);
@@ -169,9 +180,9 @@ pub fn show(ui: &mut Ui, app: &mut TabexApp) {
                                         .color(ui.visuals().hyperlink_color),
                                 );
                             });
-                            row.col(|_| {});
-                            row.col(|_| {});
-                            row.col(|_| {});
+                            for _ in &columns {
+                                row.col(|_| {});
+                            }
                             if searching {
                                 row.col(|_| {});
                             }
@@ -227,28 +238,35 @@ pub fn show(ui: &mut Ui, app: &mut TabexApp) {
                                     );
                                 }
                             });
-                            row.col(|ui| {
-                                ui.add_space(6.0);
-                                ui.label(RichText::new(format_date(e.modified)).color(ui.visuals().weak_text_color()));
-                            });
-                            row.col(|ui| {
-                                ui.add_space(6.0);
-                                ui.add(
-                                    Label::new(RichText::new(&e.type_label).color(ui.visuals().weak_text_color()))
-                                        .truncate()
-                                        .selectable(false),
-                                );
-                            });
-                            row.col(|ui| {
-                                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                    ui.add_space(6.0);
-                                    if !e.is_dir {
-                                        ui.label(
-                                            RichText::new(format_size_kb(e.size)).color(ui.visuals().weak_text_color()),
-                                        );
+                            for (c, _) in &columns {
+                                row.col(|ui| {
+                                    let weak = ui.visuals().weak_text_color();
+                                    match c {
+                                        ColumnId::Size => {
+                                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                                ui.add_space(6.0);
+                                                if !e.is_dir {
+                                                    ui.label(RichText::new(format_size_kb(e.size)).color(weak));
+                                                }
+                                            });
+                                        }
+                                        other => {
+                                            let text = match other {
+                                                ColumnId::Modified => format_date(e.modified),
+                                                ColumnId::Created => format_date(e.created),
+                                                ColumnId::Kind => e.type_label.clone(),
+                                                _ => e.ext.to_uppercase(),
+                                            };
+                                            ui.add_space(6.0);
+                                            ui.add(
+                                                Label::new(RichText::new(text).color(weak))
+                                                    .truncate()
+                                                    .selectable(false),
+                                            );
+                                        }
                                     }
                                 });
-                            });
+                            }
                             if searching {
                                 row.col(|ui| {
                                     ui.add_space(6.0);
@@ -276,6 +294,18 @@ pub fn show(ui: &mut Ui, app: &mut TabexApp) {
                     }
                 });
             });
+        if seen_widths
+            .iter()
+            .zip(columns.iter())
+            .any(|(a, b)| (a.1 - b.1).abs() > 1.0)
+        {
+            changed_widths = Some(seen_widths);
+        }
+    }
+
+    // Larguras de coluna ajustadas pelo usuário são lembradas entre execuções.
+    if let Some(w) = changed_widths {
+        actions.push(Action::SetColumnWidths(w));
     }
 
     // Estados vazios / carregando
@@ -536,6 +566,20 @@ fn same_volume(a: &std::path::Path, b: &std::path::Path) -> bool {
     root(a) == root(b)
 }
 
+/// Menu do cabeçalho: escolher as colunas visíveis.
+fn columns_menu(ui: &mut Ui, visible: &[ColumnId], actions: &mut Vec<Action>) {
+    ui.set_min_width(200.0);
+    ui.label(RichText::new("Colunas").strong());
+    let mut name_on = true;
+    ui.add_enabled(false, egui::Checkbox::new(&mut name_on, "Nome"));
+    for c in ColumnId::ALL {
+        let mut on = visible.contains(&c);
+        if ui.checkbox(&mut on, c.label()).changed() {
+            actions.push(Action::ToggleColumn(c));
+        }
+    }
+}
+
 /// O que os menus de contexto precisam saber do aplicativo.
 pub struct MenuCtx {
     pub has_clip: bool,
@@ -550,6 +594,9 @@ pub fn item_menu(ui: &mut Ui, e: &FileEntry, tab: &Tab, menu: &MenuCtx, actions:
     let multi = tab.selected.len() > 1 && tab.selected.contains(&e.path);
     if ui.add(Button::new("Abrir").shortcut_text("Enter")).clicked() {
         actions.push(Action::OpenSelected);
+    }
+    if !e.is_dir && !multi && menu.native && ui.button("Abrir com…").clicked() {
+        actions.push(Action::OpenWith(e.path.clone()));
     }
     if e.is_dir && !multi {
         if ui.button("Abrir em nova aba").clicked() {

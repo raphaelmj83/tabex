@@ -426,6 +426,7 @@ mod tests {
             is_hidden: false,
             size,
             modified: Some(SystemTime::now() - Duration::from_secs(age_days * 86_400)),
+            created: None,
             kind: if is_dir {
                 FileKind::Folder
             } else {

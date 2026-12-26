@@ -20,6 +20,24 @@ pub fn drag_out(paths: &[PathBuf]) -> Result<bool, String> {
     }
 }
 
+/// Abre o diálogo "Abrir com" do Windows para o arquivo.
+pub fn open_with(path: &Path) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        std::process::Command::new("rundll32.exe")
+            .arg("shell32.dll,OpenAs_RunDLL")
+            .arg(path)
+            .spawn()
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = path;
+        Err("disponível apenas no Windows".to_owned())
+    }
+}
+
 pub fn drag_out_supported() -> bool {
     cfg!(windows)
 }
